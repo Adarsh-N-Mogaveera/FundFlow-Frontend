@@ -16,23 +16,16 @@ import NotFound from "./pages/NotFound";
 const queryClient = new QueryClient();
 
 const ProtectedLayout = ({ children }: { children: React.ReactNode }) => {
-  const auth = useAuth() as any;
-  const isAuthenticated =
-    auth?.isAuthenticated ??
-    Boolean(auth?.token || localStorage.getItem("spend_app_token"));
-
+  const { isAuthenticated } = useAuth();
   if (!isAuthenticated) {
     return <Navigate to="/auth" replace />;
   }
-
   return <>{children}</>;
 };
 
 const AppRoutes = () => {
-  const auth = useAuth() as any;
-  const isAuthenticated =
-    auth?.isAuthenticated ??
-    Boolean(auth?.token || localStorage.getItem("spend_app_token"));
+  
+   const { isAuthenticated } = useAuth();
 
   return (
     <div className="min-h-screen bg-background font-sans antialiased text-foreground">

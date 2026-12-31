@@ -3,7 +3,10 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, parseISO } from "d
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { useExpenses } from "@/hooks/use-expenses";
 import { useBudgets } from "@/hooks/use-budgets";
-import { useAuth } from "@/hooks/use-auth";
+// import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
+import { getMonthOptions } from "@/lib/utils";
+
 import { CATEGORIES, CATEGORY_COLORS, ExpenseCategory } from "@/lib/types";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -30,7 +33,6 @@ interface InvestmentHolding {
 export default function Dashboard() {
   const { expenses, selectedMonth, setSelectedMonth } = useExpenses();
   const { budgets } = useBudgets();
-  const { token } = useAuth();
   const navigate = useNavigate();
 
   const [aiPrompt, setAiPrompt] = useState("");
@@ -43,38 +45,23 @@ export default function Dashboard() {
   const [isEditingIncome, setIsEditingIncome] = useState(false);
   const [tempIncomeInput, setTempIncomeInput] = useState(monthlyIncome.toString());
 
-  const [holdings, setHoldings] = useState<InvestmentHolding[]>(() => {
-    const saved = localStorage.getItem("user_portfolio_holdings");
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore fallback */ }
-    }
-    return [
-      {
-        id: "hold-1",
-        symbol: "^NSEI",
-        name: "Nifty 50 Index Fund",
-        quantity: 12,
-        avgBuyPrice: 21500,
-        currentPrice: 24350.50,
-        type: "SIP",
-        purchaseDate: "2023-11-15"
-      },
-      {
-        id: "hold-2",
-        symbol: "VOO",
-        name: "S&P 500 Index ETF",
-        quantity: 4,
-        avgBuyPrice: 440.00,
-        currentPrice: 512.30,
-        type: "INDEX",
-        purchaseDate: "2024-02-10"
-      }
-    ];
-  });
+    const [holdings, setHoldings] = useState<InvestmentHolding[]>([]);
 
   useEffect(() => {
-    localStorage.setItem("user_portfolio_holdings", JSON.stringify(holdings));
-  }, [holdings]);
+    const loadHoldings = async () => {
+      try {
+        const res = await apiFetch("/api/investments");
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) setHoldings(data);
+        }
+      } catch {
+        // Silent fail if offline
+      }
+    };
+    loadHoldings();
+  }, []);
+
 
   const currentMonthDate = parseISO(`${selectedMonth}-01`);
   const monthStart = startOfMonth(currentMonthDate);
@@ -107,7 +94,7 @@ export default function Dashboard() {
     }
   };
 
-  const handleAiQuickLog = async (e: React.FormEvent) => {
+    const handleAiQuickLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim()) return;
 
@@ -115,40 +102,49 @@ export default function Dashboard() {
     const toastId = toast.loading("AI analyzing financial intent...");
 
     const lowerPrompt = aiPrompt.toLowerCase();
-    const isInvestmentIntent = lowerPrompt.includes("buy") || lowerPrompt.includes("bought") || 
-                                lowerPrompt.includes("invest") || lowerPrompt.includes("shares") || 
-                                lowerPrompt.includes("sip");
+    const isInvestmentIntent =
+      lowerPrompt.includes("buy") ||
+      lowerPrompt.includes("bought") ||
+      lowerPrompt.includes("invest") ||
+      lowerPrompt.includes("shares") ||
+      lowerPrompt.includes("sip");
 
     if (isInvestmentIntent) {
-      setTimeout(() => {
+      try {
         const numbers = aiPrompt.match(/\d+(\.\d+)?/g);
         const qty = numbers && numbers[0] ? parseFloat(numbers[0]) : 1;
-        const price = numbers && numbers[1] ? parseFloat(numbers[1]) : 24350.50;
+        const price = numbers && numbers[1] ? parseFloat(numbers[1]) : 24350.5;
 
-        const newHolding: InvestmentHolding = {
-          id: `ai-hold-${Date.now()}`,
-          symbol: "^NSEI",
-          name: "Nifty 50 Index Fund",
-          quantity: qty,
-          avgBuyPrice: price,
-          currentPrice: 24350.50,
-          type: "INDEX",
-          purchaseDate: format(new Date(), "yyyy-MM-dd")
-        };
-
-        setHoldings(prev => [newHolding, ...prev]);
-        setAiPrompt("");
-        setIsAiLoading(false);
-        toast.success(`Logged Investment: ${qty} units @ $${price.toFixed(2)}`, { id: toastId });
-      }, 800);
-    } else {
-      try { 
-        const response = await fetch(`${import.meta.env.VITE_API_URL}api/expenses/ai`, {
+        const res = await apiFetch("/api/investments", {
           method: "POST",
-          headers: {
-            "Content-Type": "text/plain",
-            "Authorization": `Bearer ${token}`
-          },
+          body: JSON.stringify({
+            symbol: "^NSEI",
+            name: "Nifty 50 Index Fund",
+            quantity: qty,
+            avgBuyPrice: price,
+            type: "INDEX",
+            purchaseDate: format(new Date(), "yyyy-MM-dd"),
+          }),
+        });
+
+        if (res.ok) {
+          const saved = await res.json();
+          setHoldings((prev) => [saved, ...prev]);
+          setAiPrompt("");
+          toast.success(`Logged Investment: ${qty} units @ $${price.toFixed(2)}`, { id: toastId });
+        } else {
+          toast.error("Failed to save investment.", { id: toastId });
+        }
+      } catch {
+        toast.error("Network error logging investment.", { id: toastId });
+      } finally {
+        setIsAiLoading(false);
+      }
+    } else {
+      try {
+        const response = await apiFetch("/api/expenses/ai", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
           body: aiPrompt,
         });
 
@@ -157,7 +153,9 @@ export default function Dashboard() {
           const targetMonth = format(parseISO(newExpense.date), "yyyy-MM");
           setSelectedMonth(targetMonth);
           setAiPrompt("");
-          toast.success(`Logged Expense: $${newExpense.amount.toFixed(2)} for "${newExpense.description}"`, { id: toastId });
+          toast.success(`Logged Expense: $${newExpense.amount.toFixed(2)} for "${newExpense.description}"`, {
+            id: toastId,
+          });
         } else {
           toast.error("Failed to parse prompt.", { id: toastId });
         }
@@ -168,6 +166,7 @@ export default function Dashboard() {
       }
     }
   };
+
 
   const categoryTotals = CATEGORIES.map((c) => ({
     ...c,
@@ -194,18 +193,19 @@ export default function Dashboard() {
     return dateA.getFullYear() === dateB.getFullYear() && dateA.getMonth() === dateB.getMonth();
   }
 
-  const getMonthOptions = () => {
-    const options = [];
-    const iteratorDate = new Date();
-    for (let i = 0; i < 12; i++) {
-      const year = iteratorDate.getFullYear();
-      const monthStr = String(iteratorDate.getMonth() + 1).padStart(2, '0');
-      const textLabel = iteratorDate.toLocaleString('default', { month: 'long', year: 'numeric' });
-      options.push({ value: `${year}-${monthStr}`, label: textLabel });
-      iteratorDate.setMonth(iteratorDate.getMonth() - 1);
-    }
-    return options;
-  };
+//   const getMonthOptions = () => {
+//   const options = [];
+//   const now = new Date();
+//   for (let i = 0; i < 12; i++) {
+//     const iteratorDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
+//     const year = iteratorDate.getFullYear();
+//     const monthStr = String(iteratorDate.getMonth() + 1).padStart(2, '0');
+//     const textLabel = iteratorDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+//     options.push({ value: `${year}-${monthStr}`, label: textLabel });
+//   }
+//   return options;
+// };
+
 
   return (
     <div className="container mx-auto space-y-6 px-4 py-6">

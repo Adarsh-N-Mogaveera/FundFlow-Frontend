@@ -1,36 +1,28 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/use-auth";
-import { 
-  LayoutDashboard, 
-  Receipt, 
-  PiggyBank, 
-  TrendingUp, 
-  Wallet, 
-  LogOut, 
-  ChevronDown, 
-  Shield, 
-  User, 
-  Sparkles 
+import {
+  LayoutDashboard,
+  Receipt,
+  PiggyBank,
+  TrendingUp,
+  Wallet,
+  LogOut,
+  ChevronDown,
+  Shield,
+  User,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Header() {
-  const auth = useAuth() as any;
+  const { user, isAuthenticated, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
-  const username =
-    auth?.user?.username ||
-    auth?.username ||
-    localStorage.getItem("spend_app_user") ||
-    "User";
-
-  const isAuthenticated =
-    auth?.isAuthenticated ??
-    Boolean(auth?.token || localStorage.getItem("spend_app_token"));
+  const username = user?.username || "User";
 
   const navItems = [
     { label: "Dashboard", path: "/", icon: LayoutDashboard },
@@ -47,19 +39,12 @@ export default function Header() {
     };
 
     document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
+    return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const handleLogout = () => {
     setIsProfileOpen(false);
-    if (typeof auth?.logout === "function") {
-      auth.logout();
-    } else {
-      localStorage.removeItem("spend_app_token");
-      localStorage.removeItem("spend_app_user");
-    }
+    logout();
     toast.success("Logged out successfully");
     navigate("/auth");
   };
@@ -67,8 +52,6 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container mx-auto flex h-14 items-center justify-between px-4">
-        
-        {/* Brand & Navigation Group */}
         <div className="flex items-center space-x-6">
           <div
             onClick={() => navigate("/")}
@@ -82,7 +65,6 @@ export default function Header() {
             </span>
           </div>
 
-          {/* Navigation Links inside Header */}
           {isAuthenticated && (
             <nav className="flex items-center space-x-1">
               {navItems.map((item) => {
@@ -107,7 +89,6 @@ export default function Header() {
           )}
         </div>
 
-        {/* User Session & Profile Dropdown */}
         {isAuthenticated ? (
           <div className="relative" ref={profileRef}>
             <button
@@ -127,7 +108,6 @@ export default function Header() {
               />
             </button>
 
-            {/* Dropdown Menu */}
             {isProfileOpen && (
               <div className="absolute right-0 mt-2 w-56 rounded-xl border bg-popover p-2 text-popover-foreground shadow-lg ring-1 ring-black/5 z-50 animate-in fade-in-50 zoom-in-95">
                 <div className="flex items-center gap-3 px-2 py-2 border-b border-border/50 mb-1">
@@ -145,7 +125,7 @@ export default function Header() {
                 </div>
 
                 <div className="space-y-0.5 text-xs font-medium">
-                  <div className="flex items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground cursor-default transition-colors">
+                  <div className="flex items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground cursor-default">
                     <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
                     <span>AI Assistant Active</span>
                   </div>

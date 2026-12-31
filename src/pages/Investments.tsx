@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
 import {
   PieChart, Pie, Cell, ResponsiveContainer, Tooltip,
   AreaChart, Area, XAxis, YAxis, Legend
@@ -105,37 +105,10 @@ const FALLBACK_MARKET_ASSETS: AssetMarketDTO[] = [
 ];
 
 export default function InvestmentsPage() {
-  const auth = useAuth() as any;
-  const token = auth?.token || localStorage.getItem("spend_app_token");
+  
 
-  const [holdings, setHoldings] = useState<InvestmentHolding[]>(() => {
-    const saved = localStorage.getItem("user_portfolio_holdings");
-    if (saved) {
-      try { return JSON.parse(saved); } catch { /* ignore fallback */ }
-    }
-    return [
-      {
-        id: "hold-1",
-        symbol: "^NSEI",
-        name: "Nifty 50 Index Fund",
-        quantity: 12,
-        avgBuyPrice: 21500,
-        currentPrice: 24350.50,
-        type: "SIP",
-        purchaseDate: "2023-11-15"
-      },
-      {
-        id: "hold-2",
-        symbol: "VOO",
-        name: "S&P 500 Index ETF",
-        quantity: 4,
-        avgBuyPrice: 440.00,
-        currentPrice: 512.30,
-        type: "INDEX",
-        purchaseDate: "2024-02-10"
-      }
-    ];
-  });
+  const [holdings, setHoldings] = useState<InvestmentHolding[]>([]);
+
 
   const [marketAssets, setMarketAssets] = useState<AssetMarketDTO[]>(FALLBACK_MARKET_ASSETS);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -163,75 +136,55 @@ export default function InvestmentsPage() {
   const [editQty, setEditQty] = useState("");
 
   useEffect(() => {
-    localStorage.setItem("user_portfolio_holdings", JSON.stringify(holdings));
-  }, [holdings]);
-
-  useEffect(() => {
     fetchMarketAssets();
     fetchUserInvestments();
   }, []);
 
   const fetchMarketAssets = async () => {
-    try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL}api/market/assets`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.length > 0) setMarketAssets(data);
-      }
-    } catch {
-      // Retain fallback asset catalog
+  try {
+    const res = await apiFetch("/api/market/assets");
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) setMarketAssets(data);
     }
-  };
+  } catch {
+    // Retain fallback asset catalog
+  }
+};
 
-  const fetchUserInvestments = async () => {
-    if (!token) return;
-    try {
-      const res = await fetch(`${import.meta.env.VITE_API_URL}api/investments`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setHoldings(data);
-        }
-      }
-    } catch {
-      // Retain fallback
+const fetchUserInvestments = async () => {
+  try {
+    const res = await apiFetch("/api/investments");
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data)) setHoldings(data);
     }
-  };
+  } catch {
+    // Silent fail if offline
+  }
+};
+
 
   const handleSyncPrices = async () => {
-    setIsSyncing(true);
-    const toastId = toast.loading("Syncing portfolio quotes with live market endpoints...");
+  setIsSyncing(true);
+  const toastId = toast.loading("Syncing portfolio quotes with live market endpoints...");
 
-    try {
-      if (token) {
-        const res = await fetch(`${import.meta.env.VITE_API_URL}api/market/sync-portfolio`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const updated = await res.json();
-          setHoldings(updated);
-          toast.success("Portfolio synced with live market prices!", { id: toastId });
-          setIsSyncing(false);
-          return;
-        }
-      }
-
-      setHoldings(prev =>
-        prev.map(h => {
-          const live = marketAssets.find(a => a.symbol === h.symbol);
-          return live ? { ...h, currentPrice: live.currentPrice } : h;
-        })
-      );
-      toast.success("Portfolio refreshed with live catalog quotes!", { id: toastId });
-    } catch {
-      toast.error("Network offline. Using cached prices.", { id: toastId });
-    } finally {
-      setIsSyncing(false);
+  try {
+    const res = await apiFetch("/api/market/sync-portfolio", { method: "POST" });
+    if (res.ok) {
+      const updated = await res.json();
+      setHoldings(updated);
+      toast.success("Portfolio synced with live market prices!", { id: toastId });
+    } else {
+      toast.error("Failed to sync portfolio.", { id: toastId });
     }
-  };
+  } catch {
+    toast.error("Network offline. Using cached prices.", { id: toastId });
+  } finally {
+    setIsSyncing(false);
+  }
+};
+
 
   const totalInvested = useMemo(() => {
     return holdings.reduce((sum, h) => sum + (h.quantity * h.avgBuyPrice), 0);
@@ -309,7 +262,7 @@ export default function InvestmentsPage() {
       .map(([name, value]) => ({ name, value }));
   }, [holdings]);
 
-  const handleAddPosition = async (e: React.FormEvent) => {
+    const handleAddPosition = async (e: React.FormEvent) => {
     e.preventDefault();
     const qty = parseFloat(formQty);
     const price = parseFloat(formPrice);
@@ -319,60 +272,53 @@ export default function InvestmentsPage() {
       return;
     }
 
-    const matchedAsset = marketAssets.find(a => a.symbol === formSymbol);
-    const newHolding: InvestmentHolding = {
-      id: `inv-${Date.now()}`,
+    const matchedAsset = marketAssets.find((a) => a.symbol === formSymbol);
+    const newHolding = {
       symbol: formSymbol,
       name: matchedAsset?.name || formSymbol,
       quantity: qty,
       avgBuyPrice: price,
       currentPrice: matchedAsset?.currentPrice || price,
       type: formType,
-      purchaseDate: new Date().toISOString().split("T")[0]
+      purchaseDate: new Date().toISOString().split("T")[0],
     };
 
-    if (token) {
-      try {
-        const res = await fetch(`${import.meta.env.VITE_API_URL}api/investments`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(newHolding)
-        });
-        if (res.ok) {
-          const saved = await res.json();
-          setHoldings(prev => [saved, ...prev]);
-          toast.success(`Successfully added ${saved.name} to portfolio!`);
-          setShowAddModal(false);
-          setFormQty("");
-          setFormPrice("");
-          return;
-        }
-      } catch {
-        // Fallback
-      }
-    }
+    try {
+      const res = await apiFetch("/api/investments", {
+        method: "POST",
+        body: JSON.stringify(newHolding),
+      });
 
-    setHoldings(prev => [newHolding, ...prev]);
-    setShowAddModal(false);
-    setFormQty("");
-    setFormPrice("");
-    toast.success(`Added ${newHolding.name} to portfolio!`);
+      if (res.ok) {
+        const saved = await res.json();
+        setHoldings((prev) => [saved, ...prev]);
+        toast.success(`Successfully added ${saved.name} to portfolio!`);
+        setShowAddModal(false);
+        setFormQty("");
+        setFormPrice("");
+      } else {
+        toast.error("Failed to save position to server.");
+      }
+    } catch {
+      toast.error("Network error while saving position.");
+    }
   };
 
   const handleDeletePosition = async (id: string) => {
-    if (token) {
-      try {
-        await fetch(`${import.meta.env.VITE_API_URL}api/investments/${id}`, {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${token}` }
-        });
-      } catch { /* ignore */ }
+    try {
+      const res = await apiFetch(`/api/investments/${id}`, {
+        method: "DELETE",
+      });
+
+      if (res.ok) {
+        setHoldings((prev) => prev.filter((h) => h.id !== id));
+        toast.success("Position removed.");
+      } else {
+        toast.error("Failed to delete position.");
+      }
+    } catch {
+      toast.error("Network error while deleting position.");
     }
-    setHoldings(prev => prev.filter(h => h.id !== id));
-    toast.success("Position removed.");
   };
 
   const handleSaveEdit = async (id: string) => {
@@ -382,28 +328,30 @@ export default function InvestmentsPage() {
       return;
     }
 
-    const target = holdings.find(h => h.id === id);
+    const target = holdings.find((h) => h.id === id);
     if (!target) return;
 
     const updated = { ...target, quantity: parsedQty };
 
-    if (token) {
-      try {
-        await fetch(`${import.meta.env.VITE_API_URL}api/investments/${id}`, {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-          },
-          body: JSON.stringify(updated)
-        });
-      } catch { /* ignore */ }
-    }
+    try {
+      const res = await apiFetch(`/api/investments/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(updated),
+      });
 
-    setHoldings(prev => prev.map(h => h.id === id ? updated : h));
-    setEditingId(null);
-    toast.success("Position quantity updated!");
+      if (res.ok) {
+        const saved = await res.json();
+        setHoldings((prev) => prev.map((h) => (h.id === id ? saved : h)));
+        setEditingId(null);
+        toast.success("Position quantity updated!");
+      } else {
+        toast.error("Failed to update position.");
+      }
+    } catch {
+      toast.error("Network error while updating position.");
+    }
   };
+
 
   const filteredHoldings = holdings.filter(h => {
     const matchesSearch = h.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

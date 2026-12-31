@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Label } from "@/components/ui/label";
 import { Plus, Pencil, Trash2, Calendar } from "lucide-react";
 import { toast } from "sonner";
+import { getMonthOptions } from "@/lib/utils";
 
 const ExpensesPage = () => {
   const { expenses, selectedMonth, setSelectedMonth, addExpense, updateExpense, deleteExpense } = useExpenses();
@@ -80,18 +81,18 @@ const ExpensesPage = () => {
     toast.success("Expense deleted");
   };
 
-  const getMonthOptions = () => {
-    const options = [];
-    const iteratorDate = new Date();
-    for (let i = 0; i < 12; i++) {
-      const year = iteratorDate.getFullYear();
-      const monthStr = String(iteratorDate.getMonth() + 1).padStart(2, '0');
-      const textLabel = iteratorDate.toLocaleString('default', { month: 'long', year: 'numeric' });
-      options.push({ value: `${year}-${monthStr}`, label: textLabel });
-      iteratorDate.setMonth(iteratorDate.getMonth() - 1);
-    }
-    return options;
-  };
+  // const getMonthOptions = () => {
+  //   const options = [];
+  //   const iteratorDate = new Date();
+  //   for (let i = 0; i < 12; i++) {
+  //     const year = iteratorDate.getFullYear();
+  //     const monthStr = String(iteratorDate.getMonth() + 1).padStart(2, '0');
+  //     const textLabel = iteratorDate.toLocaleString('default', { month: 'long', year: 'numeric' });
+  //     options.push({ value: `${year}-${monthStr}`, label: textLabel });
+  //     iteratorDate.setMonth(iteratorDate.getMonth() - 1);
+  //   }
+  //   return options;
+  // };
 
   const filtered = filterCategory === "all"
     ? expenses

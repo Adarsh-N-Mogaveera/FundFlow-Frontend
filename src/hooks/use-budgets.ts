@@ -1,57 +1,65 @@
 import { useState, useEffect, useCallback } from "react";
 import { Budget, ExpenseCategory } from "@/lib/types";
-import { useAuth } from "@/hooks/use-auth";
-
-const API_BASE_URL = `${import.meta.env.VITE_API_URL}api/budgets`;
+import { apiFetch } from "@/lib/api";
 
 export function useBudgets() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
-  const { token } = useAuth();
+  const [isLoading, setIsLoading] = useState(false);
 
   const fetchBudgets = useCallback(async () => {
-    if (!token) return;
+    setIsLoading(true);
     try {
-      const response = await fetch(API_BASE_URL, {
-        headers: {
-          "Authorization": `Bearer ${token}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setBudgets(data);
+      const res = await apiFetch("/api/budgets");
+      if (res.ok) {
+        const data = await res.json();
+        setBudgets(Array.isArray(data) ? data : []);
       }
     } catch (error) {
       console.error("Error fetching budgets:", error);
+    } finally {
+      setIsLoading(false);
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     fetchBudgets();
   }, [fetchBudgets]);
 
-  const setBudget = useCallback(async (category: ExpenseCategory, limit: number) => {
-    if (!token) return;
+  const setBudget = async (category: ExpenseCategory, limit: number) => {
+    // Optimistically update UI immediately while typing
+    setBudgets((prev) => {
+      const exists = prev.some((b) => b.category === category);
+      if (exists) {
+        return prev.map((b) => (b.category === category ? { ...b, limit } : b));
+      }
+      return [...prev, { id: `temp-${category}`, category, limit }];
+    });
+
     try {
-      const response = await fetch(`${API_BASE_URL}/${category}`, {
+      const res = await apiFetch(`/api/budgets/${category}`, {
         method: "PUT",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({ category, limit }),
+        body: JSON.stringify({ limit }),
       });
-      if (response.ok) {
-        await fetchBudgets();
+
+      if (res.ok) {
+        const saved: Budget = await res.json();
+        setBudgets((prev) =>
+          prev.map((b) => (b.category === category ? saved : b))
+        );
       }
     } catch (error) {
-      console.error("Error setting budget:", error);
+      console.error("Error saving budget:", error);
     }
-  }, [fetchBudgets, token]);
+  };
 
-  const getBudget = useCallback(
-    (category: ExpenseCategory) => budgets.find((b) => b.category === category),
-    [budgets]
-  );
+  const getBudget = (category: ExpenseCategory) =>
+    budgets.find((b) => b.category === category);
 
-  return { budgets, setBudget, getBudget };
+  return {
+    budgets,
+    isLoading,
+    setBudget,
+    getBudget,
+    refreshBudgets: fetchBudgets,
+  };
 }

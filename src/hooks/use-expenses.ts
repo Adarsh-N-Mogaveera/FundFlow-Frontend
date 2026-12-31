@@ -1,104 +1,89 @@
 import { useState, useEffect, useCallback } from "react";
 import { Expense } from "@/lib/types";
-import { useAuth } from "@/hooks/use-auth";
-
-const API_BASE_URL = `${import.meta.env.VITE_API_URL}api/expenses`;
+import { apiFetch } from "@/lib/api";
 
 export function useExpenses() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const { token } = useAuth(); // Read the active JWT token
-  
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     const now = new Date();
-    const mm = String(now.getMonth() + 1).padStart(2, '0');
-    return `${now.getFullYear()}-${mm}`;
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    return `${year}-${month}`;
   });
+  const [isLoading, setIsLoading] = useState(false);
 
   const fetchExpenses = useCallback(async () => {
-    if (!token) return; // Don't fetch if user isn't logged in
+    setIsLoading(true);
     try {
       const [year, month] = selectedMonth.split("-");
-      const url = `${API_BASE_URL}?year=${year}&month=${parseInt(month, 10)}`;
-      
-      const response = await fetch(url, {
-        headers: {
-          "Authorization": `Bearer ${token}` // Attach token
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setExpenses(data);
+      const res = await apiFetch(`/api/expenses?year=${year}&month=${month}`);
+      if (res.ok) {
+        const data = await res.json();
+        setExpenses(Array.isArray(data) ? data : []);
       }
     } catch (error) {
       console.error("Error fetching expenses:", error);
+    } finally {
+      setIsLoading(false);
     }
-  }, [selectedMonth, token]);
+  }, [selectedMonth]);
 
   useEffect(() => {
     fetchExpenses();
   }, [fetchExpenses]);
 
-  const addExpense = useCallback(async (expense: Omit<Expense, "id">) => {
-    if (!token) return;
-    try {
-      const response = await fetch(API_BASE_URL, {
-        method: "POST",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify(expense),
-      });
-      if (response.ok) {
-        await fetchExpenses();
-      }
-    } catch (error) {
-      console.error("Error adding expense:", error);
-    }
-  }, [fetchExpenses, token]);
+  const addExpense = async (expenseData: Omit<Expense, "id">) => {
+    const res = await apiFetch("/api/expenses", {
+      method: "POST",
+      body: JSON.stringify(expenseData),
+    });
 
-  const updateExpense = useCallback(async (id: string, updates: Partial<Omit<Expense, "id">>) => {
-    if (!token) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/${id}`, {
-        method: "PUT",
-        headers: { 
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify(updates),
-      });
-      if (response.ok) {
-        await fetchExpenses();
-      }
-    } catch (error) {
-      console.error("Error updating expense:", error);
+    if (!res.ok) {
+      throw new Error("Failed to add expense");
     }
-  }, [fetchExpenses, token]);
 
-  const deleteExpense = useCallback(async (id: string) => {
-    if (!token) return;
-    try {
-      const response = await fetch(`${API_BASE_URL}/${id}`, {
-        method: "DELETE",
-        headers: {
-          "Authorization": `Bearer ${token}`
-        }
-      });
-      if (response.ok) {
-        await fetchExpenses();
-      }
-    } catch (error) {
-      console.error("Error deleting expense:", error);
+    const saved: Expense = await res.json();
+    if (saved.date.startsWith(selectedMonth)) {
+      setExpenses((prev) => [saved, ...prev]);
     }
-  }, [fetchExpenses, token]);
+    return saved;
+  };
 
-  return { 
-    expenses, 
-    selectedMonth, 
-    setSelectedMonth, 
-    addExpense, 
-    updateExpense, 
-    deleteExpense 
+  const updateExpense = async (id: string, expenseData: Omit<Expense, "id">) => {
+    const res = await apiFetch(`/api/expenses/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(expenseData),
+    });
+
+    if (!res.ok) {
+      throw new Error("Failed to update expense");
+    }
+
+    const updated: Expense = await res.json();
+    setExpenses((prev) => prev.map((e) => (e.id === id ? updated : e)));
+    return updated;
+  };
+
+  const deleteExpense = async (id: string) => {
+    const res = await apiFetch(`/api/expenses/${id}`, {
+      method: "DELETE",
+    });
+
+    if (!res.ok) {
+      throw new Error("Failed to delete expense");
+    }
+
+    setExpenses((prev) => prev.filter((e) => e.id !== id));
+  };
+
+  return {
+    expenses,
+    selectedMonth,
+    setSelectedMonth,
+    isLoading,
+    addExpense,
+    updateExpense,
+    deleteExpense,
+    refreshExpenses: fetchExpenses,
   };
 }

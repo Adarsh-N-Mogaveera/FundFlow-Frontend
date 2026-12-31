@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { apiFetch } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -13,7 +14,7 @@ export default function AuthPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) return;
 
@@ -21,28 +22,27 @@ export default function AuthPage() {
     const endpoint = isLogin ? "/api/auth/login" : "/api/auth/signup";
 
     try {
-      const response = await fetch(`${import.meta.env.VITE_API_URL}${endpoint}`, {
+      const response = await apiFetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
 
-      const data = await response.json();
-
       if (response.ok) {
-        // Format maps to backend AuthResponse payload contract
+        const data = await response.json();
         login({ token: data.token, user: { id: data.userId, username: data.username } });
         toast.success(isLogin ? "Welcome back!" : "Account created successfully!");
         navigate("/");
       } else {
-        toast.error(data || "Authentication failed. Try again.");
+        const errorText = await response.text();
+        toast.error(errorText || "Authentication failed. Try again.");
       }
-    } catch (err) {
+    } catch {
       toast.error("Network connection error connecting to server.");
     } finally {
       setIsLoading(false);
     }
   };
+
 
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)] items-center justify-center bg-muted/20 px-4">
